@@ -13,6 +13,7 @@ Losing the broker, the Wi-Fi or the USB cable stops the robot and needs a new "s
 
 Settings come from environment variables or from bridge.env next to this file (see bridge.env.example).
 """
+import collections
 import json
 import os
 import sys
@@ -50,6 +51,17 @@ SERIAL_PORT = os.environ.get("SERIAL_PORT", "/dev/ttyACM0")
 SERIAL_BAUD = 115200
 IGNORE_EXPIRY = os.environ.get("IGNORE_EXPIRY", "0") == "1"
 CLOCK_OFFSET_MS = float(os.environ.get("CLOCK_OFFSET_MS", "0"))
+# AUTO_CLOCK=1 (default): the laptop's and the Pi's clocks never agree exactly, and the difference drifts by tens
+# of ms. The bridge estimates it as the smallest "age" seen in the last CLOCK_WINDOW_S seconds, so the age it checks
+# is the real delay on top of the best case (+ CLOCK_MARGIN_MS). A command that is really late is still rejected.
+AUTO_CLOCK = os.environ.get("AUTO_CLOCK", "1") == "1"
+CLOCK_MARGIN_MS = float(os.environ.get("CLOCK_MARGIN_MS", "20"))
+CLOCK_WINDOW_S = float(os.environ.get("CLOCK_WINDOW_S", "10"))
+# RESUME_AFTER_TIMEOUT=1: after the 250 ms watchdog stopped the robot (a Wi-Fi hiccup), it drives again by itself once
+# RESUME_COMMANDS fresh drive commands of the SAME session with rising sequence numbers arrive in a row. It does NOT
+# apply to anything else: a new session, a broker/USB loss or an invalid command still need a new "stop" handshake.
+RESUME_AFTER_TIMEOUT = os.environ.get("RESUME_AFTER_TIMEOUT", "0") == "1"
+RESUME_COMMANDS = int(os.environ.get("RESUME_COMMANDS", "3"))
 
 if not BROKER_HOST:
     sys.exit("Set BROKER_HOST (the laptop's LAN IP) in bridge.env, see bridge.env.example")
@@ -58,6 +70,9 @@ robot = Robot(ROBOT_ID)
 lock = threading.Lock()
 last_sent_drive = False   # the Zumo is running on a DRIVE we forwarded
 last_log = 0.0
+clock_samples = collections.deque()   # (monotonic time, raw age in ms) of recent commands
+late_dropped = 0
+resume_fresh = 0   # fresh drive commands in a row while waiting to resume after a timeout
 
 
 def log(message):
@@ -135,19 +150,64 @@ def on_disconnect(client, userdata, flags, reason, properties):
 
 
 def on_message(client, userdata, message):
-    global last_log
+    global last_log, late_dropped, resume_fresh
     with lock:
         try:
             payload = json.loads(message.payload)
+            robot.tick()                           # makes robot.reason current (a watchdog stop shows as "command timeout")
+            resumable = RESUME_AFTER_TIMEOUT and not robot.ready and robot.reason == "command timeout"
             wall = time.time() * 1000 + CLOCK_OFFSET_MS
+            sent_ms = payload.get("sentAtUnixMs") if isinstance(payload, dict) else None
+            if AUTO_CLOCK and isinstance(sent_ms, (int, float)) and not isinstance(sent_ms, bool):
+                now_mono = time.monotonic()
+                raw_age = time.time() * 1000 - sent_ms
+                clock_samples.append((now_mono, raw_age))
+                while clock_samples and now_mono - clock_samples[0][0] > CLOCK_WINDOW_S:
+                    clock_samples.popleft()
+                best = min(a for _, a in clock_samples)
+                wall = sent_ms + (raw_age - best) + CLOCK_MARGIN_MS
+                ttl = payload.get("ttlMs")
+                if isinstance(ttl, int) and wall - sent_ms >= ttl and (robot.ready or resumable):
+                    resume_fresh = 0
+                    # a command that was really delayed in the network: do not forward it, but do not
+                    # stop the robot for it either; the 250 ms watchdog stops it if nothing fresh follows
+                    late_dropped += 1
+                    if time.monotonic() - last_log > 1:
+                        last_log = time.monotonic()
+                        log(f"dropped a late command (delay {wall - sent_ms:.0f} ms over the best case; {late_dropped} so far)")
+                    return
             if IGNORE_EXPIRY and isinstance(payload, dict) and isinstance(payload.get("sentAtUnixMs"), (int, float)):
                 wall = payload["sentAtUnixMs"]     # age = 0: bench test only
+            if resumable and isinstance(payload, dict) and not message.retain:
+                seq = payload.get("sequence")
+                age_ms = wall - sent_ms if isinstance(sent_ms, (int, float)) and not isinstance(sent_ms, bool) else None
+                ttl = payload.get("ttlMs")
+                if (payload.get("command") == "drive" and payload.get("sessionId") == robot.session
+                        and type(seq) is int and seq > robot.sequence and type(ttl) is int and 0 < ttl <= 250
+                        and age_ms is not None and 0 <= age_ms < ttl):
+                    resume_fresh += 1
+                    if resume_fresh < RESUME_COMMANDS:
+                        return                     # still waiting: nothing is forwarded, the Zumo stays stopped
+                    robot.ready = True             # same session, fresh and in order: the robot may drive again
+                    robot.reason = "stopped"
+                    resume_fresh = 0
+                    log(f"resumed after a timeout (session {robot.session[:6]}, seq {seq})")
+                else:
+                    resume_fresh = 0               # anything else is handled by the normal rules below
+            else:
+                resume_fresh = 0
+            before = (robot.reason, robot.session[:6], robot.sequence)
             if not robot.apply(payload, retained=message.retain, wall=wall):
-                if time.monotonic() - last_log > 1:
+                # the FIRST rejection after a good period is the interesting one: always log it
+                first = before[0] in ("drive", "stopped")
+                if first or time.monotonic() - last_log > 1:
                     last_log = time.monotonic()
-                    sent = payload.get("sentAtUnixMs") if isinstance(payload, dict) else None
+                    d = payload if isinstance(payload, dict) else {}
+                    sent = d.get("sentAtUnixMs")
                     age = f"{wall - sent:.0f} ms" if isinstance(sent, (int, float)) else "n/a"
-                    log(f"rejected a command (age {age}); a new stop is needed")
+                    log(f"rejected a command (age {age}, command {d.get('command')}, seq {d.get('sequence')}, "
+                        f"session {str(d.get('sessionId'))[:6]}); before: state '{before[0]}', session {before[1]}, "
+                        f"last seq {before[2]}; a new stop is needed")
         except (ValueError, UnicodeDecodeError):
             robot.stop("invalid JSON")
         forward()
@@ -169,6 +229,7 @@ def main():
             with lock:
                 robot.tick()                       # 250 ms without a fresh drive -> stop
                 if last_sent_drive and robot.reason != "drive":
+                    log(f"watchdog: {robot.reason}; sending STOP to the Zumo")
                     forward()                      # tell the Zumo to STOP now
             link.ensure()
             time.sleep(0.02)

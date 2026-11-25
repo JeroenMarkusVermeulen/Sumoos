@@ -68,8 +68,21 @@ void readTilt(float &fwd, float &turn) {
   turn = shapeTilt(t);
 }
 
+extern uint8_t stableMask;                          // debounced pads that are held right now (defined with the pad code)
+
+// pad control: exactly one direction pad held = drive, nothing or several (ghost touch) = stop
+void padDrive(int8_t &left, int8_t &right) {
+  const uint8_t dirs = stableMask & ((1 << PAD_LEFT) | (1 << PAD_FORWARD) | (1 << PAD_BACK) | (1 << PAD_RIGHT));
+  left = right = 0;
+  if (dirs == (1 << PAD_FORWARD)) { left = right = PAD_SPEED; }
+  else if (dirs == (1 << PAD_BACK)) { left = right = -PAD_SPEED; }
+  else if (dirs == (1 << PAD_LEFT)) { left = -PAD_TURN_SPEED; right = PAD_TURN_SPEED; }
+  else if (dirs == (1 << PAD_RIGHT)) { left = PAD_TURN_SPEED; right = -PAD_TURN_SPEED; }
+}
+
 // tank mixing: forward +/- turn, scaled so neither side exceeds full speed
 void computeDrive(int8_t &left, int8_t &right) {
+  if (CONTROL_PADS) { padDrive(left, right); return; }
   float fwd, turn;
   readTilt(fwd, turn);
   smoothFwd += 0.4f * (fwd - smoothFwd);            // light smoothing against hand shake
@@ -137,19 +150,29 @@ void updateLeds() {
 }
 
 // speed numbers sit in their own area so they can be redrawn without flicker
+// two bars, one per track: up (green) = forward, down (red) = backward, height = speed
+int8_t drawnLeft = 127, drawnRight = 127;         // what is on screen now (127 = force a redraw)
+
+void drawBar(int x, int8_t v) {
+  const int mid = 200, half = 25, w = 40;
+  carrier.display.fillRect(x, mid - half, w, 2 * half + 1, 0x0000);
+  const int h = (abs((int)v) * half) / 100;
+  if (v > 0) carrier.display.fillRect(x, mid - h, w, h, 0x07E0);
+  else if (v < 0) carrier.display.fillRect(x, mid, w, h, 0xF800);
+  carrier.display.drawFastHLine(x, mid, w, 0xFFFF);
+}
+
 void drawSpeeds() {
-  carrier.display.fillRect(0, 175, 240, 40, 0x0000);
-  carrier.display.setTextColor(0x07FF);
-  carrier.display.setTextSize(3);
-  carrier.display.setCursor(20, 180);
-  carrier.display.print("L");
-  carrier.display.print((int)driveLeft);
-  carrier.display.print(" R");
-  carrier.display.print((int)driveRight);
+  if (driveLeft == drawnLeft && driveRight == drawnRight) return;   // nothing changed, spare the slow screen
+  drawBar(65, driveLeft);
+  drawBar(135, driveRight);
+  drawnLeft = driveLeft;
+  drawnRight = driveRight;
 }
 
 // the parts that never change: only drawn once at boot (a full-screen redraw takes ~0.2 s)
 void drawStatic() {
+  drawnLeft = drawnRight = 127;                     // fillScreen wipes the bars, draw them again
   carrier.display.fillScreen(0x0000);
   carrier.display.setTextColor(0xFFFF);
   carrier.display.setTextSize(3);
@@ -186,7 +209,7 @@ void drawScreen() {
 uint32_t lastSpeedDraw = 0;
 
 void updateSpeedDisplay() {
-  if (millis() - lastSpeedDraw < 250) return;      // the screen is slow, keep it off the 50 ms loop
+  if (millis() - lastSpeedDraw < 100) return;      // the screen is slow, keep it off the 50 ms loop
   lastSpeedDraw = millis();
   drawSpeeds();
 }
@@ -195,13 +218,14 @@ void updateSpeedDisplay() {
 
 const uint32_t DEBOUNCE_MS = 35;
 uint8_t rawMask = 0, stableMask = 0;
-uint32_t changedAt = 0, lastPadPoll = 0;
+uint32_t padChangedAt[5] = {0, 0, 0, 0, 0}, lastPadPoll = 0;
 
 void onPadsPressed(uint8_t pressed) {
-  const uint8_t stopMask = 1 << STOP_PAD, armMask = 1 << ARM_PAD;
+  const uint8_t stopMask = (!CONTROL_PADS && STOP_PAD < 5) ? (1 << STOP_PAD) : 0;   // no STOP pad in pad mode; STOP_PAD >= 5 switches it off
+  const uint8_t armMask = 1 << ARM_PAD;
   const uint8_t used = pressed & (stopMask | armMask);
   // several pads at once is almost always a ghost touch from a neighbouring pad: ignore it
-  if (used != stopMask && used != armMask) return;
+  if (!used || (used != stopMask && used != armMask)) return;
 
   if (used == stopMask) {
     armSent = false;
@@ -211,8 +235,10 @@ void onPadsPressed(uint8_t pressed) {
   } else {
     // the gateway refuses ARM unless the last DRIVE was a fresh 0,0. So the pose held right now becomes
     // "neutral" (no need to hold the board perfectly flat), then 0,0 and ARM go out back to back.
-    zeroAx = lastAx;
-    zeroAy = lastAy;
+    if (ZERO_AT_ARM) {
+      zeroAx = lastAx;
+      zeroAy = lastAy;
+    }
     smoothFwd = smoothTurn = 0;
     sendDrive(0, 0);
     armSent = true;
@@ -226,16 +252,32 @@ void onPadsPressed(uint8_t pressed) {
 void readPads() {
   if (millis() - lastPadPoll < 5) return;
   lastPadPoll = millis();
-  if (!carrier.Buttons.update()) return;
-  uint8_t mask = 0;
-  for (uint8_t i = 0; i < 5; ++i)
-    if (carrier.Buttons.getTouch((touchButtons)i)) mask |= 1 << i;
-  if (mask != rawMask) { rawMask = mask; changedAt = millis(); }
-  if (rawMask != stableMask && millis() - changedAt >= DEBOUNCE_MS) {
-    const uint8_t pressed = rawMask & ~stableMask;
-    stableMask = rawMask;
-    if (pressed) onPadsPressed(pressed);
+  carrier.Buttons.update();                         // refresh the readings; the return value is not needed
+  const uint32_t now = millis();
+  uint8_t pressed = 0;
+  // every pad is debounced on its own: a flickering neighbour must not restart the timer of the pad you touch
+  for (uint8_t i = 0; i < 5; ++i) {
+    const uint8_t bit = 1 << i;
+    const bool touched = carrier.Buttons.getTouch((touchButtons)i);
+    if (touched != ((rawMask & bit) != 0)) {
+      rawMask ^= bit;
+      padChangedAt[i] = now;
+    }
+    // STOP needs a longer deliberate touch, so a finger brushing the pad while holding the board does not stop the robot
+    const uint32_t needed = (!CONTROL_PADS && i == STOP_PAD) ? STOP_HOLD_MS : (i == ARM_PAD ? ARM_HOLD_MS : DEBOUNCE_MS);
+    // ARM only counts when it is the ONLY pad touched: several pads at once means a grip, not a deliberate touch
+    // (the two pads next to ARM on the ring light up together with it, so only the far pads count as "another touch")
+    const uint8_t neighbours = (1 << ((ARM_PAD + 1) % 5)) | (1 << ((ARM_PAD + 4) % 5));
+    if (i == ARM_PAD && !CONTROL_PADS && (rawMask & bit) && !(stableMask & bit) && (rawMask & ~bit & ~neighbours)) {
+      padChangedAt[i] = now;                        // restart the hold: the touch only counts once the other pads are free
+      continue;
+    }
+    if (((rawMask ^ stableMask) & bit) && now - padChangedAt[i] >= needed) {
+      stableMask ^= bit;
+      if (stableMask & bit) pressed |= bit;
+    }
   }
+  if (pressed) onPadsPressed(pressed);
 }
 
 /* ---------- main ---------- */
@@ -248,6 +290,26 @@ void setup() {
     while (true);                     // nothing may be printed here, see the note about Serial above
   }
   carrier.display.setRotation(0);     // library default is 2; 0 turns the screen 180 degrees
+  if (!ZERO_AT_ARM) {                 // measure "flat" now: the board must lie still on a table at power-up
+    float sx = 0, sy = 0;
+    uint8_t n = 0;
+    const uint32_t until = millis() + 600;
+    while (millis() < until) {
+      float x, y, z;
+      if (carrier.IMUmodule.accelerationAvailable()) {
+        carrier.IMUmodule.readAcceleration(x, y, z);
+        sx += x;
+        sy += y;
+        ++n;
+      }
+    }
+    if (n) {
+      zeroAx = sx / n;
+      zeroAy = sy / n;
+      lastAx = zeroAx;
+      lastAy = zeroAy;
+    }
+  }
   drawScreen();
 }
 

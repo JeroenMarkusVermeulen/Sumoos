@@ -21,7 +21,7 @@ const uint16_t COMMAND_TIMEOUT_MS = 250;          // no fresh DRIVE for this lon
 // The ring is dark with a white border. White reflects more light, so a LOWER reading than the
 // threshold on an outer sensor means "edge". Calibrate: read the values on black and on white
 // (EDGE_DEBUG on the OLED) and put the threshold in between.
-const bool EDGE_ENABLED = true;                   // false while bench-testing on a light table (it would look like "white border" all the time)
+const bool EDGE_ENABLED = false;                  // false while bench-testing on a light table (it would look like "white border" all the time)
 const uint16_t EDGE_THRESHOLD = 400;
 const int EDGE_BACKUP_SPEED = 200;                // library units (max 400)
 const uint16_t EDGE_BACKUP_MS = 250;
