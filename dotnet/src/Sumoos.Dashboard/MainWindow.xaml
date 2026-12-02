@@ -45,6 +45,9 @@
        <TextBlock Text="{Binding SerialPortLabel}" Style="{StaticResource Caption}"/>
        <DockPanel LastChildFill="True"><Button DockPanel.Dock="Right" Content="↻" Click="RefreshPorts" Padding="10,5" Margin="6,0,0,12" ToolTip="Refresh available serial ports" AutomationProperties.Name="Refresh ports"/><TextBox x:Name="SerialBox" Text="COM3" AutomationProperties.Name="Arduino serial port"/></DockPanel>
        <TextBlock x:Name="PortsText" Text="Refresh to discover ports" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="10" Margin="0,-5,0,12"/>
+       <TextBlock Text="CARRIER OVER WI-FI (DIRECT USB, OPTIONAL)" Style="{StaticResource Caption}"/>
+       <TextBox x:Name="ControllerBox" Text="" ToolTip="Leave empty to drive with the on-screen pad. Example: tcp:172.20.10.2:5000 (the IP shown on the Carrier screen)" AutomationProperties.Name="Carrier TCP address"/>
+       <TextBlock Text="Empty = on-screen pad. Example: tcp:172.20.10.2:5000" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="10" Margin="0,2,0,12"/>
        <TextBlock Text="BAUD RATE" Style="{StaticResource Caption}"/><TextBox x:Name="BaudBox" Text="115200" AutomationProperties.Name="Baud rate"/>
        <StackPanel x:Name="BrokerCredentialsPanel">
         <TextBlock Text="MQTT USERNAME" Style="{StaticResource Caption}"/><TextBox x:Name="UserBox" AutomationProperties.Name="MQTT username"/>

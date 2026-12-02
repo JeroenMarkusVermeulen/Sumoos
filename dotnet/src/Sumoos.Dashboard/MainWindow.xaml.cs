@@ -41,7 +41,7 @@ public partial class MainWindow : Window
             if (options is not null)
             {
                 HostBox.Text = options.BrokerHost; PortBox.Text = options.BrokerPort.ToString();
-                RobotBox.Text = options.RobotId; SerialBox.Text = options.SerialPort;
+                RobotBox.Text = options.RobotId; SerialBox.Text = options.SerialPort; ControllerBox.Text = options.ControllerPort;
                 BaudBox.Text = options.BaudRate.ToString(); SpeedSlider.Value = options.MaxSpeedPercent;
             }
         }
@@ -167,6 +167,7 @@ public partial class MainWindow : Window
             var directUsb = mode == OperatingMode.DirectUsb;
             var options = new AppOptions {
                 SerialPort = SerialBox.Text.Trim(), BaudRate = int.Parse(BaudBox.Text),
+                ControllerPort = directUsb ? ControllerBox.Text.Trim() : "",
                 MaxSpeedPercent = (int)SpeedSlider.Value
             };
             if (!directUsb)

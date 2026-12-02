@@ -53,7 +53,9 @@ public sealed class GatewaySession
 
         var simulation = mode is OperatingMode.OfflineSimulation or OperatingMode.DockerSimulation;
         var directUsb = mode == OperatingMode.DirectUsb;
-        var onScreenInput = simulation || directUsb;
+        var externalController = directUsb && !string.IsNullOrWhiteSpace(options.ControllerPort);
+        var controllerPort = externalController ? options.ControllerPort : options.SerialPort;
+        var onScreenInput = simulation || (directUsb && !externalController);
         var requireFeedback = mode is OperatingMode.DockerSimulation or OperatingMode.LivePi;
         var state = new ControlState();
         using var mqtt = mode == OperatingMode.OfflineSimulation || directUsb ? null
@@ -73,7 +75,9 @@ public sealed class GatewaySession
             OperatingMode.OfflineSimulation => "offline simulation",
             OperatingMode.DockerSimulation => "Docker MQTT simulation",
             OperatingMode.LivePi => $"live hardware with Raspberry Pi feedback for {options.RobotId}",
-            OperatingMode.DirectUsb => $"direct Zumo USB on {options.SerialPort}",
+            OperatingMode.DirectUsb => externalController
+                ? $"direct Zumo USB on {options.SerialPort}, controller {controllerPort}"
+                : $"direct Zumo USB on {options.SerialPort}",
             _ => $"live hardware with MKR bridge (command only) for {options.RobotId}"
         }}. Motion starts disarmed.");
 
@@ -83,7 +87,7 @@ public sealed class GatewaySession
             Volatile.Write(ref snapshot, new(active, mode, mqtt?.Connected == true, serial is not null || zumo is not null,
                 state.Armed, state.Reason, left * options.MaxSpeedPercent / 100, right * options.MaxSpeedPercent / 100,
                 lastInput, lastInputAt is { } at ? Environment.TickCount64 - at : null, sent, errors, payload)
-                { Feedback = feedback });
+                { Feedback = feedback, ExternalController = externalController });
             if (previousReason == state.Reason) return;
             Log(state.Armed ? "INFO" : "STATE", state.Reason);
             previousReason = state.Reason;
@@ -110,19 +114,19 @@ public sealed class GatewaySession
                 if (!onScreenInput && serial is null)
                 {
                     if (openingSerial is null && now >= nextSerial)
-                        openingSerial = Task.Run(() => OpenController(options), token);
+                        openingSerial = Task.Run(() => OpenController(controllerPort, options.BaudRate), token);
                     if (openingSerial is { IsCompleted: true })
                     {
                         try
                         {
                             serial = await openingSerial;
                             state.Stop("Controller connected; neutral and explicit arm required");
-                            Log("INFO", $"USB controller connected on {options.SerialPort}.");
+                            Log("INFO", $"Controller connected on {controllerPort}.");
                         }
                         catch (Exception ex) when (!token.IsCancellationRequested)
                         {
                             var detail = ex is UnauthorizedAccessException ? "busy or access denied" : "unavailable";
-                            Log("ERROR", $"USB controller port {options.SerialPort} is {detail}. Retrying in 2s.");
+                            Log("ERROR", $"Controller {controllerPort} is {detail}. Retrying in 2s.");
                             nextSerial = Environment.TickCount64 + 2000;
                             errors++;
                         }
@@ -274,7 +278,7 @@ public sealed class GatewaySession
                         CloseSerial(serial);
                         serial = null;
                         nextSerial = now + 2000;
-                        Log("ERROR", $"USB controller connection lost on {options.SerialPort}.");
+                        Log("ERROR", $"Controller connection lost on {controllerPort}.");
                         errors++;
                     }
                 }
@@ -363,9 +367,9 @@ public sealed class GatewaySession
         }
     }
 
-    private static ArduinoInput OpenController(AppOptions options)
+    private static ArduinoInput OpenController(string name, int baud)
     {
-        var port = new ArduinoInput(options.SerialPort, options.BaudRate);
+        var port = new ArduinoInput(name, baud);
         try { port.Open(); return port; }
         catch { port.Dispose(); throw; }
     }
