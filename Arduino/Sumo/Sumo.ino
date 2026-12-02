@@ -29,8 +29,23 @@
 
 #include <Arduino_MKRIoTCarrier.h>
 #include "config.h"
+#include <WiFiNINA.h>
 
 MKRIoTCarrier carrier;
+
+/* ---------- Wi-Fi: the laptop's gateway connects to this TCP server and reads the same lines as on USB ---------- */
+
+WiFiServer tcpServer(TCP_PORT);
+WiFiClient tcpClient;
+bool wifiUp = false;
+uint32_t lastWifiTry = 0;
+char ipText[20] = "";
+bool ipDirty = false;
+int rssiNow = 0;
+uint32_t lastRssiAt = 0;
+bool haveClient = false;              // the gateway is connected (checked rarely: every call to the Wi-Fi module costs milliseconds)
+uint32_t lastWifiCheck = 0;
+void drawIp();
 
 /* ---------- state ---------- */
 
@@ -100,8 +115,10 @@ void computeDrive(int8_t &left, int8_t &right) {
 /* ---------- serial output ---------- */
 
 void sendLine(const char *line) {
-  Serial.print(line);
-  Serial.print('\n');
+  char buf[40];
+  const int n = snprintf(buf, sizeof(buf), "%s\n", line);
+  Serial.write((const uint8_t *)buf, n);
+  if (USE_WIFI && haveClient && tcpClient.write((const uint8_t *)buf, n) == 0) haveClient = false;   // a failed write = gateway gone
 }
 
 uint32_t lastDriveAt = 0;
@@ -179,6 +196,7 @@ void drawStatic() {
   carrier.display.setCursor(20, 40);
   carrier.display.print("Bot ");
   carrier.display.print(ROBOT_LABEL);
+  if (USE_WIFI) drawIp();
 }
 
 // only the state and note areas, in small steps: the gateway disarms after 250 ms without DRIVE,
@@ -280,6 +298,66 @@ void readPads() {
   if (pressed) onPadsPressed(pressed);
 }
 
+/* ---------- Wi-Fi service ---------- */
+
+void drawIp() {
+  // the screen is round: the top and bottom rows are narrow, so the IP sits between "Bot 2" and the state, centred
+  carrier.display.fillRect(0, 62, 240, 20, 0x0000);
+  carrier.display.setTextColor(wifiUp ? 0x07FF : 0xF800);
+  carrier.display.setTextSize(2);
+  const char *t = wifiUp ? ipText : "no Wi-Fi";
+  carrier.display.setCursor((240 - 12 * (int)strlen(t)) / 2, 64);
+  carrier.display.print(t);
+  carrier.display.fillRect(60, 24, 120, 12, 0x0000);
+  if (wifiUp) {                                      // signal in dBm: -50 great, -70 poor, -80 bad
+    carrier.display.setTextSize(1);
+    carrier.display.setCursor(90, 26);
+    carrier.display.print(rssiNow);
+    carrier.display.print(" dBm");
+  }
+}
+
+void updateWifi() {
+  if (!USE_WIFI) return;
+  if (wifiUp && millis() - lastWifiCheck < 300) return;   // keep the 50 ms DRIVE loop fast
+  lastWifiCheck = millis();
+  if (WiFi.status() != WL_CONNECTED) {
+    if (wifiUp) { wifiUp = false; tcpClient.stop(); haveClient = false; ipDirty = true; }
+    if (millis() - lastWifiTry > 8000) {            // WiFi.begin blocks for a few seconds; only done while there is no link
+      lastWifiTry = millis();
+      if (WiFi.begin(WIFI_SSID, WIFI_PASS) == WL_CONNECTED) {
+        WiFi.noLowPowerMode();                      // power saving makes the link answer in bursts (ping 2..260 ms)
+        wifiUp = true;
+        tcpServer.begin();
+        const IPAddress ip = WiFi.localIP();
+        snprintf(ipText, sizeof(ipText), "%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
+        ipDirty = true;
+      }
+    }
+    return;
+  }
+  if (!wifiUp) {                                    // connected by an earlier begin()
+    WiFi.noLowPowerMode();
+    wifiUp = true;
+    tcpServer.begin();
+    const IPAddress ip = WiFi.localIP();
+    snprintf(ipText, sizeof(ipText), "%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
+    ipDirty = true;
+  }
+  if (haveClient && !tcpClient.connected()) { tcpClient.stop(); haveClient = false; }
+  if (!haveClient) {
+    WiFiClient incoming = tcpServer.available();    // the gateway connecting (it sends one byte on connect, WiFiNINA only hands out clients that sent data)
+    if (incoming) { tcpClient = incoming; haveClient = true; }
+  }
+  if (haveClient) while (tcpClient.available()) tcpClient.read();   // the gateway sends nothing real; drop anything that arrives
+  if (millis() - lastRssiAt > 3000) {
+    lastRssiAt = millis();
+    const int r = WiFi.RSSI();
+    if (abs(r - rssiNow) >= 3) { rssiNow = r; ipDirty = true; }
+  }
+  if (ipDirty) { ipDirty = false; drawIp(); }
+}
+
 /* ---------- main ---------- */
 
 void setup() {
@@ -316,6 +394,7 @@ void setup() {
 void loop() {
   readPads();
   updateDrive();
+  updateWifi();
   updateLeds();
   updateSpeedDisplay();
 }

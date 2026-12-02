@@ -41,3 +41,9 @@ const float TILT_FULL = 0.50f;                    // at this tilt = full speed (
 const bool TILT_FORWARD_IS_Y = false;             // false: tilting along X is forward/back, true: along Y
 const bool TILT_INVERT_FORWARD = false;           // flip if "tilt forward" drives backwards
 const bool TILT_INVERT_TURN = false;              // flip if "tilt right" turns left
+
+// --- Wi-Fi (the Carrier also sends the same lines over TCP to the laptop's gateway) ---
+const bool USE_WIFI = true;                       // false = USB serial only, exactly as before
+const char WIFI_SSID[] = "vbuiPhone";             // 2.4 GHz network the laptop is on too (iPhone: "Maximize Compatibility")
+const char WIFI_PASS[] = "55555555";
+const uint16_t TCP_PORT = 5000;                   // dashboard "Arduino USB port" field: tcp:<IP shown on the screen>:5000
