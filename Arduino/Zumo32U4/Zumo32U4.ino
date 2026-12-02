@@ -14,7 +14,7 @@
  *   - the ring edge (white border seen by an outer line sensor) overrides remote driving: the robot
  *     backs away for EDGE_BACKUP_MS; DRIVE lines are ignored during that time
  *
- * Do not print anything to LINK: the other side treats every line it receives as a message.
+ * The USB link is command-only.
  *
  * Bench test over USB (tracks lifted off the table!): set LINK to Serial, open the Serial Monitor
  * at 115200 with "Newline" line ending and type e.g.  DRIVE,30,30  then within 250 ms again, ...
@@ -51,7 +51,7 @@ void stopRobot() {
 /* ---------- edge protection ---------- */
 
 bool readEdge() {
-  uint16_t v[5];
+  unsigned int v[5];
   lineSensors.read(v);                             // [0] = leftmost, [4] = rightmost
   edgeLeftValue = v[0];
   edgeRightValue = v[4];
@@ -79,6 +79,10 @@ bool handleLine(const char *s) {
   const long r = strtol(p, &end, 10);
   if (end == p || *end != '\0') return false;
   if (l < -100 || l > 100 || r < -100 || r > 100) return false;
+  if (l == 0 && r == 0) {
+    stopRobot();
+    return true;
+  }
 
   lastDriveAt = millis();
   if (state == EDGE_BACKUP) return true;           // the edge override wins over remote driving
@@ -144,17 +148,18 @@ void loop() {
 
   const uint32_t now = millis();
 
-  // ring edge: highest priority
-  if (EDGE_ENABLED && state != EDGE_BACKUP && readEdge()) {
+  // Watchdog applies during normal drive and edge backup.
+  if (state != STOPPED && now - lastDriveAt >= COMMAND_TIMEOUT_MS) stopRobot();
+
+  // Only commanded motion can trigger an edge backup.
+  const bool atEdge = (EDGE_DEBUG || (EDGE_ENABLED && state == DRIVING)) && readEdge();
+  if (EDGE_ENABLED && state == DRIVING && atEdge) {
     motors.setSpeeds(-EDGE_BACKUP_SPEED, -EDGE_BACKUP_SPEED);
     edgeUntil = now + EDGE_BACKUP_MS;
     state = EDGE_BACKUP;
   } else if (state == EDGE_BACKUP && (int32_t)(now - edgeUntil) >= 0) {
     stopRobot();                                   // back away done; wait for a fresh DRIVE
   }
-
-  // watchdog: no fresh DRIVE -> stop
-  if (state == DRIVING && now - lastDriveAt >= COMMAND_TIMEOUT_MS) stopRobot();
 
   updateDisplay();
 }
