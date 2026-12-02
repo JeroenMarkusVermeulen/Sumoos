@@ -41,11 +41,29 @@ The dashboard provides:
 | --- | --- | --- |
 | **Simulation** | On-screen pad | Offline. No broker or robot feedback. |
 | **Simulation** + **Use Docker MQTT simulator** | On-screen pad | Docker MQTT simulator with simulated feedback required. |
+| **Simulation** cleared, **Direct USB (Zumo)** | On-screen pad | Laptop to Zumo 32U4 over USB. |
 | **Simulation** cleared, **Raspberry Pi (feedback required)** | MKR handheld over USB | Pi to Zumo 32U4 over USB. Valid Pi feedback required. |
 | **Simulation** cleared, **MKR (command only)** | MKR handheld over USB | MKR bridge to Zumo 32U4 over UART. Feedback unavailable. |
 
+#### Drive a Zumo directly over USB
+
+1. Flash [the Zumo sketch](../Arduino/Zumo32U4/Zumo32U4.ino) with `LINK` set to `Serial`
+   and `USE_OLED` set to `true`. Use the updated firmware so edge backup only runs during commanded movement.
+2. Connect the Zumo's micro-USB data cable to the PC, close Serial Monitor, and turn on the Zumo with
+   batteries installed for motor power. Lift the tracks and set a low speed limit for the first test.
+3. Clear **Simulation**, select **Direct USB (Zumo)**, refresh the ports, and enter the Zumo's COM port.
+   Leave the baud rate at 115200. This mode needs only the USB cable and uses the Zumo's serial protocol.
+4. Click **Start session**, wait for **Zumo USB** to show **Connected**, then click **Arm robot**.
+   Hold a direction to drive. Release it to stop motion, or click **Stop motors** to disarm.
+   Losing window focus or a detected USB failure also disarms. Reconnecting requires arming again.
+
+The USB connection indicator confirms that the port opened and Windows accepted a STOP write.
+Use the Zumo's OLED and observe the tracks to verify that the firmware received commands.
+
+#### Drive with a handheld controller
+
 Disconnect before changing modes, bridge, robot ID or other connection settings.
-In live mode, select the handheld's COM port and close Serial Monitor before starting.
+For Raspberry Pi or MKR bridge mode, select the handheld's COM port and close Serial Monitor before starting.
 Start the [hardware broker](../README.md#start-the-broker) and follow the
 [Pi setup](../Pi/README.md) or [MKR bridge sketch](../Arduino/ZumoBridge/ZumoBridge.ino).
 Set the dashboard broker to `localhost:1883` if Docker is on this laptop and use the

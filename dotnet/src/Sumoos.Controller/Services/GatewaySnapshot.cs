@@ -8,6 +8,7 @@ public sealed record GatewaySnapshot(
     long? InputAgeMs, long Sent, long Errors, string Payload)
 {
     public bool Simulation => Mode is OperatingMode.OfflineSimulation or OperatingMode.DockerSimulation;
+    public bool UsesOnScreenInput => Simulation || Mode == OperatingMode.DirectUsb;
     public bool NetworkSimulation => Mode == OperatingMode.DockerSimulation;
     public FeedbackSnapshot Feedback { get; init; } = new(FeedbackState.NotUsed);
     public static GatewaySnapshot Idle { get; } = new(false, OperatingMode.OfflineSimulation, false, false, false,

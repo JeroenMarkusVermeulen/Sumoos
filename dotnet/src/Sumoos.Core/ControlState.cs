@@ -10,7 +10,7 @@ public sealed class ControlState
     private long lastDrive;
     private bool hasDrive;
     public void Stop(string reason) { Armed = false; Left = Right = 0; hasDrive = false; Reason = reason; }
-    public void Tick(long now) 
+    public void Tick(long now) //Tick checks elapsed time since last drive command and stops the controller if it has been too long (250ms)
     { 
         if (Armed && now - lastDrive >= 250) Stop("controller timeout"); 
     }

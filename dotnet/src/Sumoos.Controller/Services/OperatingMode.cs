@@ -5,5 +5,6 @@ public enum OperatingMode
     OfflineSimulation,
     DockerSimulation,
     LivePi,
-    LiveMkr
+    LiveMkr,
+    DirectUsb
 }

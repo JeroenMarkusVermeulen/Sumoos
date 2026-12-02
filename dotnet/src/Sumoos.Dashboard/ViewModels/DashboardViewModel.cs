@@ -12,10 +12,21 @@ public sealed class DashboardViewModel : INotifyPropertyChanged
     private OperatingMode selectedMode;
     private OperatingMode CurrentMode => State.Running ? State.Mode : selectedMode;
     private bool Live => CurrentMode is OperatingMode.LivePi or OperatingMode.LiveMkr;
+    private bool DirectUsb => CurrentMode == OperatingMode.DirectUsb;
+    public string SerialPortLabel => DirectUsb ? "ZUMO USB PORT" : "ARDUINO USB PORT";
+    public string UsbStatusLabel => DirectUsb ? "ZUMO USB" : "CONTROLLER USB";
+    public string PadTitle => DirectUsb ? "Robot controls" : "Simulation pad";
+    public string ArmLabel => DirectUsb ? "Arm robot" : "Arm simulation";
+    public bool CanArmFromPad => !DirectUsb || State is { Running: true, SerialConnected: true };
+    public string WriteDetails => DirectUsb
+        ? "USB writes confirm that Windows accepted the command. Verify motion on the Zumo."
+        : "MQTT writes confirm socket output only. Robot feedback reports simulated state, never physical movement.";
+    public string ConnectionNote => DirectUsb ? "ROBOT WATCHDOG REQUIRED" : "LOCAL NETWORK  •  ROBOT WATCHDOG REQUIRED";
     public string Mode => CurrentMode switch
     {
         OperatingMode.OfflineSimulation => "OFFLINE SIMULATION",
         OperatingMode.DockerSimulation => "DOCKER MQTT SIMULATION",
+        OperatingMode.DirectUsb => "DIRECT USB",
         _ => "LIVE HARDWARE"
     };
     public string ModeSetup => CurrentMode switch
@@ -23,18 +34,20 @@ public sealed class DashboardViewModel : INotifyPropertyChanged
         OperatingMode.OfflineSimulation => "On-screen controller. Runs locally without a broker or bridge.",
         OperatingMode.DockerSimulation => "On-screen controller and Docker MQTT robot simulator.",
         OperatingMode.LivePi => "MKR handheld over USB. Raspberry Pi to Zumo 32U4 over USB.",
+        OperatingMode.DirectUsb => "Connect the Zumo to this PC by USB, then select its COM port.",
         _ => "MKR handheld over USB. MKR Wi-Fi bridge to Zumo 32U4 over UART."
     };
     public string ConnectionPath => CurrentMode switch
     {
         OperatingMode.OfflineSimulation => "ON-SCREEN PAD  →  LOCAL SIMULATION",
         OperatingMode.DockerSimulation => "ON-SCREEN PAD  →  MQTT  →  DOCKER SIMULATOR",
+        OperatingMode.DirectUsb => "ON-SCREEN PAD  →  ZUMO USB",
         OperatingMode.LivePi => "MKR USB  →  .NET GATEWAY  →  MQTT  →  PI BRIDGE  →  ZUMO USB",
         _ => "MKR USB  →  .NET GATEWAY  →  MQTT  →  MKR BRIDGE  →  ZUMO UART"
     };
-    public string Broker => CurrentMode == OperatingMode.OfflineSimulation ? "Not used"
+    public string Broker => CurrentMode == OperatingMode.OfflineSimulation || DirectUsb ? "Not used"
         : State.BrokerConnected ? "Connected" : "Disconnected";
-    public string Controller => !Live ? "Not used" : State.SerialConnected ? "Connected" : "Disconnected";
+    public string Controller => !Live && !DirectUsb ? "Not used" : State.SerialConnected ? "Connected" : "Disconnected";
     public string FeedbackSource => CurrentMode switch
     {
         OperatingMode.DockerSimulation => "Simulated robot feedback",
@@ -45,6 +58,7 @@ public sealed class DashboardViewModel : INotifyPropertyChanged
     {
         OperatingMode.OfflineSimulation => "Not used",
         OperatingMode.LiveMkr => "Unavailable",
+        OperatingMode.DirectUsb => "Unavailable",
         _ when !State.BrokerConnected => "Disconnected",
         _ => State.Feedback.State switch
         {
@@ -58,6 +72,7 @@ public sealed class DashboardViewModel : INotifyPropertyChanged
     {
         get
         {
+            if (DirectUsb) return "The Zumo USB firmware does not report motor values.";
             var report = State.Feedback.Report;
             var age = State.Feedback.AgeMs is { } milliseconds ? $"{milliseconds} ms" : "Unavailable";
             var sequence = report is { Sequence: > 0 } ? report.Sequence.ToString() : "Unavailable";
@@ -72,7 +87,12 @@ public sealed class DashboardViewModel : INotifyPropertyChanged
     public string Right => $"{State.Right:+0;-0;0}%";
     public int LeftMagnitude => Math.Abs(State.Left);
     public int RightMagnitude => Math.Abs(State.Right);
-    public string CountLabel => CurrentMode == OperatingMode.OfflineSimulation ? "SIMULATED FRAMES" : "MQTT WRITES";
+    public string CountLabel => CurrentMode switch
+    {
+        OperatingMode.OfflineSimulation => "SIMULATED FRAMES",
+        OperatingMode.DirectUsb => "USB WRITES",
+        _ => "MQTT WRITES"
+    };
     public void SelectMode(OperatingMode mode)
     {
         selectedMode = mode;

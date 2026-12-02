@@ -163,6 +163,31 @@ using (var cancellation = new CancellationTokenSource())
 }
 Console.WriteLine($"Total {checks} checks passed including dashboard session.");
 
+using (var cancellation = new CancellationTokenSource(3000))
+{
+    var gateway = new GatewaySession();
+    var run = gateway.RunAsync(new AppOptions { SerialPort = "COM65535" },
+        OperatingMode.DirectUsb, null, null, cancellation.Token);
+    try
+    {
+        while (gateway.Snapshot.Errors == 0)
+            await Task.Delay(20, cancellation.Token);
+        gateway.FeedSimulation(0, 0);
+        gateway.ArmSimulation();
+        while (!gateway.Logs.Any(entry => entry.Message.StartsWith("Arm rejected:", StringComparison.Ordinal)))
+            await Task.Delay(20, cancellation.Token);
+        Check(gateway.Snapshot is { UsesOnScreenInput: true, Simulation: false, BrokerConnected: false },
+            "direct USB uses the dashboard input without simulation or MQTT");
+        Check(gateway.Snapshot is { SerialConnected: false, Armed: false, Left: 0, Right: 0, Sent: 0 },
+            "direct USB cannot arm or send motion without an open port");
+    }
+    finally
+    {
+        cancellation.Cancel();
+        await run;
+    }
+}
+
 // Exercise feedback and recovery through the gateway's actual MQTT connection.
 using var feedbackDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
 var feedbackToken = feedbackDeadline.Token;

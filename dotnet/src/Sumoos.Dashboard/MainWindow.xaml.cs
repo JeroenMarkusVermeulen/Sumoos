@@ -53,8 +53,9 @@ public partial class MainWindow : Window
         SimulationBox.Unchecked += ModeSelectionChanged;
         PiBridgeOption.Checked += ModeSelectionChanged;
         MkrBridgeOption.Checked += ModeSelectionChanged;
+        DirectUsbOption.Checked += ModeSelectionChanged;
         UpdateModeSelection();
-        AddLog("INFO", "Ready. Start simulation or configure the Arduino and broker.");
+        AddLog("INFO", "Ready. Select simulation or a live connection.");
         timer.Tick += (_, _) => Refresh();
         timer.Start();
     }
@@ -123,6 +124,7 @@ public partial class MainWindow : Window
 
     private OperatingMode SelectedMode => SimulationBox.IsChecked == true
         ? BrokerSimulationBox.IsChecked == true ? OperatingMode.DockerSimulation : OperatingMode.OfflineSimulation
+        : DirectUsbOption.IsChecked == true ? OperatingMode.DirectUsb
         : MkrBridgeOption.IsChecked == true ? OperatingMode.LiveMkr : OperatingMode.LivePi;
 
     private void ModeSelectionChanged(object sender, RoutedEventArgs e)
@@ -137,15 +139,23 @@ public partial class MainWindow : Window
         var simulation = SimulationBox.IsChecked == true;
         BrokerSimulationBox.IsEnabled = simulation;
         LiveBridgePanel.Visibility = simulation ? Visibility.Collapsed : Visibility.Visible;
-        model.SelectMode(SelectedMode);
+        var mode = SelectedMode;
+        var directUsb = mode == OperatingMode.DirectUsb;
+        BrokerEndpointPanel.Visibility = BrokerCredentialsPanel.Visibility = directUsb ? Visibility.Collapsed : Visibility.Visible;
+        PauseInput.Visibility = directUsb ? Visibility.Collapsed : Visibility.Visible;
+        model.SelectMode(mode);
     }
     private void AddLog(string level, string message) => model.Add(new(DateTimeOffset.Now, level, message));
     private void Refresh()
     {
         if (session is null) return;
-        if (session.Snapshot is { Running: true, Simulation: true } && PauseInput.IsChecked != true && IsActive)
+        var snapshot = session.Snapshot;
+        if (snapshot is { Running: true, UsesOnScreenInput: true } && PauseInput.IsChecked != true && IsActive)
+        {
+            if (!snapshot.Armed) heldLeft = heldRight = 0;
             session.FeedSimulation(heldLeft, heldRight);
-        model.Update(session.Snapshot);
+        }
+        model.Update(snapshot);
         while (session.Logs.TryDequeue(out var entry)) model.Add(entry);
     }
     private async void ConnectClicked(object sender, RoutedEventArgs e)
@@ -153,13 +163,17 @@ public partial class MainWindow : Window
         if (worker is not null) { await StopSession(); return; }
         try
         {
-            var options = new AppOptions {
-                BrokerHost = HostBox.Text.Trim(), BrokerPort = int.Parse(PortBox.Text),
-                RobotId = RobotBox.Text.Trim(), SerialPort = SerialBox.Text.Trim(),
-                BaudRate = int.Parse(BaudBox.Text), MaxSpeedPercent = (int)SpeedSlider.Value
-            };
-            options.Validate();
             var mode = SelectedMode;
+            var directUsb = mode == OperatingMode.DirectUsb;
+            var options = new AppOptions {
+                SerialPort = SerialBox.Text.Trim(), BaudRate = int.Parse(BaudBox.Text),
+                MaxSpeedPercent = (int)SpeedSlider.Value
+            };
+            if (!directUsb)
+                options = options with {
+                    BrokerHost = HostBox.Text.Trim(), BrokerPort = int.Parse(PortBox.Text), RobotId = RobotBox.Text.Trim()
+                };
+            options.Validate();
             var simulation = mode is OperatingMode.OfflineSimulation or OperatingMode.DockerSimulation;
             var networkSimulation = mode == OperatingMode.DockerSimulation;
             session = new GatewaySession();
@@ -171,7 +185,7 @@ public partial class MainWindow : Window
             var token = cancellation.Token;
             var currentSession = session;
             worker = Task.Run(() => currentSession.RunAsync(options, mode, user, password, token));
-            SettingsPanel.IsEnabled = false; SimControls.IsEnabled = simulation;
+            SettingsPanel.IsEnabled = false; SimControls.IsEnabled = simulation || directUsb;
             ConnectButton.Content = "Disconnect";
             await Task.Delay(100);
             Refresh();
@@ -212,15 +226,18 @@ public partial class MainWindow : Window
     }
     private void ArmClicked(object sender, RoutedEventArgs e)
     {
+        if (!IsActive || stopping is not null) return;
         if (PauseInput.IsChecked == true) { AddLog("WARN", "Resume simulation input before arming."); return; }
         session?.ArmSimulation();
     }
     private void DriveDown(object sender, MouseButtonEventArgs e)
     {
-        if (sender is not Button button || session?.Snapshot is not { Running: true, Simulation: true, Armed: true }) return;
+        if (sender is not Button button || !IsActive || stopping is not null ||
+            session?.Snapshot is not { Running: true, UsesOnScreenInput: true, Armed: true } ||
+            !button.CaptureMouse()) return;
         var parts = ((string)button.Tag).Split(',');
         heldLeft = int.Parse(parts[0]); heldRight = int.Parse(parts[1]);
-        button.CaptureMouse();
+        if (PauseInput.IsChecked != true) session.FeedSimulation(heldLeft, heldRight);
         e.Handled = true;
     }
     private void DriveUp(object sender, MouseButtonEventArgs e)
