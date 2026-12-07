@@ -23,6 +23,7 @@
                 <a href="index.php">Home</a>
                 <a href="about.php">About Us</a>
                 <a href="contact.php">Contact</a>
+                <a href="leaderboard.php">Leaderboard</a>
             </nav>
         </div>
     </header>

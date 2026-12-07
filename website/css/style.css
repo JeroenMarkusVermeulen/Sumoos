@@ -508,3 +508,173 @@ footer {
         grid-template-columns: 1fr;
     }
 }
+
+/* =========================================
+   Leaderboard Pagina (leaderboard.php)
+   ========================================= */
+.lb-offline-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    background: #0a0f1a;
+    border: 1px solid #16243d;
+    border-left: 4px solid #0055ff;
+    border-radius: 6px;
+    padding: 16px 22px;
+    margin-bottom: 35px;
+    flex-wrap: wrap;
+}
+
+.lb-offline-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.88rem;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    white-space: nowrap;
+}
+
+.status-dot-offline {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #64748b;
+    box-shadow: 0 0 8px rgba(100, 116, 139, 0.7);
+}
+
+.lb-offline-bar p {
+    color: #9fb0c7;
+    font-size: 0.92rem;
+    margin: 0;
+    flex: 1;
+}
+
+/* Top 3 Podium */
+.podium-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+    align-items: end;
+    margin-bottom: 35px;
+}
+
+.podium-card {
+    background: linear-gradient(180deg, #0d1526 0%, #0a0a0a 100%);
+    border: 1px solid #1b2842;
+    border-top: 3px solid #0055ff;
+    border-radius: 8px;
+    padding: 26px 20px;
+    text-align: center;
+}
+
+.podium-first {
+    padding: 36px 22px;
+    border-top-color: #00aaff;
+    box-shadow: 0 0 28px rgba(0, 136, 255, 0.18);
+}
+
+.podium-rank {
+    display: inline-block;
+    font-size: 0.74rem;
+    font-weight: 800;
+    letter-spacing: 1px;
+    color: #0088ff;
+    background: rgba(0, 85, 255, 0.15);
+    padding: 4px 12px;
+    border-radius: 20px;
+    margin-bottom: 14px;
+}
+
+.podium-card h3 {
+    color: #ffffff;
+    font-size: 1.5rem;
+    margin-bottom: 4px;
+}
+
+.podium-mode {
+    display: block;
+    color: #6b7a90;
+    font-size: 0.85rem;
+    margin-bottom: 20px;
+}
+
+.podium-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    border-top: 1px solid #182235;
+    padding-top: 16px;
+}
+
+.podium-stats strong {
+    display: block;
+    color: #94a3b8;
+    font-size: 1.2rem;
+}
+
+.podium-stats span {
+    color: #64748b;
+    font-size: 0.74rem;
+    text-transform: uppercase;
+}
+
+/* Ranglijst Tabel */
+.leaderboard-card {
+    background: #0a0a0a;
+    border: 1px solid #1a1a1a;
+    border-top: 3px solid #0055ff;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.leaderboard-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+.leaderboard-table th {
+    background: #0f1522;
+    color: #8b9bb4;
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    padding: 16px 20px;
+    border-bottom: 1px solid #1d273b;
+}
+
+.lb-empty-state {
+    text-align: center;
+    padding: 55px 20px;
+}
+
+.lb-empty-state strong {
+    display: block;
+    color: #ffffff;
+    font-size: 1.1rem;
+    margin-bottom: 6px;
+}
+
+.lb-empty-state span {
+    color: #7d8da6;
+    font-size: 0.92rem;
+}
+
+@media (max-width: 820px) {
+    .podium-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .podium-first {
+        order: -1;
+    }
+}

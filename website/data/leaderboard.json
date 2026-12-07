@@ -1,0 +1,73 @@
+{
+    "bots": [
+        {
+            "id": "bot-1",
+            "name": "Sumoos Auto",
+            "mode": "Autonomous",
+            "wins": 7,
+            "losses": 1
+        },
+        {
+            "id": "bot-2",
+            "name": "Sumoos RC",
+            "mode": "Manual RC",
+            "wins": 4,
+            "losses": 3
+        },
+        {
+            "id": "bot-3",
+            "name": "Nordic Crusher (Test)",
+            "mode": "Autonomous",
+            "wins": 2,
+            "losses": 4
+        },
+        {
+            "id": "bot-4",
+            "name": "Iron Dohyo (Test)",
+            "mode": "Manual RC",
+            "wins": 1,
+            "losses": 6
+        }
+    ],
+    "matches": [
+        {
+            "id": "match_6b16757f8234a",
+            "winner_id": "bot-2",
+            "winner_name": "Sumoos RC",
+            "loser_id": "bot-1",
+            "loser_name": "Sumoos Auto",
+            "score": "1 - 0",
+            "duration_sec": 10,
+            "win_type": "Ring-Out",
+            "played_at": "07-12-2026 09:59"
+        },
+        {
+            "winner": "Sumoos Auto",
+            "loser": "Sumoos RC",
+            "duration": 15,
+            "date": "2026-12-07 09:49",
+            "source": "Simulated"
+        },
+        {
+            "winner": "Sumoos Auto",
+            "loser": "Sumoos RC",
+            "duration": 14,
+            "date": "2026-12-06 14:20",
+            "source": "Simulated"
+        },
+        {
+            "winner": "Sumoos RC",
+            "loser": "Nordic Crusher (Test)",
+            "duration": 22,
+            "date": "2026-12-06 13:55",
+            "source": "Simulated"
+        },
+        {
+            "winner": "Sumoos Auto",
+            "loser": "Iron Dohyo (Test)",
+            "duration": 9,
+            "date": "2026-12-05 16:10",
+            "source": "Simulated"
+        }
+    ]
+}

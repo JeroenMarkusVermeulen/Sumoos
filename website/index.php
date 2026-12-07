@@ -8,6 +8,7 @@
         <div class="hero-buttons">
             <a href="about.php" class="btn">Meet the Team</a>
             <a href="contact.php" class="btn btn-secondary">Get in Touch</a>
+            <a href="leaderboard.php" class="btn btn-secondary">View Leaderboard</a>
         </div>
     </div>
 </section>
