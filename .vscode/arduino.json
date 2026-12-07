@@ -1,0 +1,5 @@
+{
+    "board": "arduino:avr:leonardo",
+    "sketch": "Arduino\\Zumo32U4\\Zumo32U4.ino",
+    "port": "COM7"
+}
